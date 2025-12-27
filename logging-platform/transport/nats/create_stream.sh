@@ -1,0 +1,1 @@
+nats stream add LOGS --subjects "logs.stream" --storage file --retention limits

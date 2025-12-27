@@ -1,0 +1,69 @@
+version: "3.9"
+services:
+  localstack:
+    image: localstack/localstack:3.0
+    environment:
+      - SERVICES=s3
+      - DEBUG=1
+      - AWS_DEFAULT_REGION=us-east-1
+    ports:
+      - "4566:4566"
+    volumes:
+      - ./infra/localstack:/etc/localstack/init/ready.d
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: admin123
+    volumes:
+      - ./infra/minio/data:/data
+
+  nats:
+    image: nats:2.10
+    command: ["-js"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - ./transport/nats:/etc/nats
+
+  fluentbit:
+    image: fluent/fluent-bit:2.1
+    depends_on:
+      - nats
+    volumes:
+      - ./ingestion/fluentbit:/fluent-bit/etc
+      - ./fluentbit-data:/fluentbit-data
+    command: ["/fluent-bit/bin/fluent-bit", "-c", "/fluent-bit/etc/fluentbit.conf"]
+
+  aggregator:
+    build: ./aggregator
+    depends_on:
+      - nats
+      - minio
+    environment:
+      - MINIO_ENDPOINT=minio:9000
+      - NATS_SERVER=nats:4222
+    ports:
+      - "3000:3000"
+
+  query-engine:
+    build: ./query-engine
+    depends_on:
+      - minio
+      - localstack
+    ports:
+      - "8080:8080"
+  service-payment:
+    build: ./services/service-payment
+    volumes:
+      - ./fluentbit-data:/fluentbit-data
+
+  service-order:
+    build: ./services/service-order
+
